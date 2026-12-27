@@ -445,7 +445,7 @@ static function ClearTemporaryItems(XComGameState_Effect_TemporaryItem EffectSta
 }
 
 // Removes a temporary item, both from the unit's inventory and from the game state.
-static protected function RemoveTemporaryItem(int ItemObjectID, XComGameState_Unit UnitState, XComGameState NewGameState)
+static function RemoveTemporaryItem(int ItemObjectID, XComGameState_Unit UnitState, XComGameState NewGameState)
 {
 	local XComGameState_Item ItemState;
 

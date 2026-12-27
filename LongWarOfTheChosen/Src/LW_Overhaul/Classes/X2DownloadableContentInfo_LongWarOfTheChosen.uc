@@ -1619,6 +1619,9 @@ static event ModifyTacticalTransferStartState(XComGameState TransferStartState)
 	// Reset Evac (if you ever need to evac from one of these missions)
 	ResetDelayedEvac(TransferStartState);
 
+	// Clean up temporary items on soldiers who won't be in the next part
+	RemoveTempItemsFromAbsentUnits(TransferStartState);
+
 	// Experimental yeeting of mission stuff to try to spoof spawning a new mission.
 
 	// Get the BattleData from the existing state.
@@ -1638,6 +1641,63 @@ static event ModifyTacticalTransferStartState(XComGameState TransferStartState)
 	MissionState.GeneratedMission.Mission = BattleData.MapData.ActiveMission;
 	MissionState.SelectedMissionData.SelectedMissionScheduleName = '';
 	MissionState.SelectedMissionData.SelectedEncounters.Length = 0;
+}
+
+// Direct transfers wipe unit effects without calling their cleanup. Units that play the next part get
+// their effects reapplied and are cleaned up as normal when the mission ends, but units that don't would
+// keep their temporary items permanently, so remove those here.
+static function RemoveTempItemsFromAbsentUnits(XComGameState StartState)
+{
+	local XComGameStateHistory History;
+	local XComGameState_Unit Unit, OldUnit;
+	local array<XComGameState_Unit> AbsentUnits;
+	local XComGameState_Effect EffectState;
+	local X2Effect_Persistent Effect;
+	local StateObjectReference EffectRef;
+	local UnitValue ItemValue;
+
+	History = `XCOMHISTORY;
+
+	foreach StartState.IterateByClassType(class'XComGameState_Unit', Unit)
+	{
+		if (Unit.bRemovedFromPlay)
+		{
+			AbsentUnits.AddItem(Unit);
+		}
+	}
+
+	foreach AbsentUnits(Unit)
+	{
+		// The unit in the start state has already lost its effects, but the one in History still has them.
+		OldUnit = XComGameState_Unit(History.GetGameStateForObjectID(Unit.ObjectID));
+		if (OldUnit == none)
+			continue;
+
+		foreach OldUnit.AffectedByEffects(EffectRef)
+		{
+			EffectState = XComGameState_Effect(History.GetGameStateForObjectID(EffectRef.ObjectID));
+			if (EffectState == none)
+				continue;
+
+			Effect = EffectState.GetX2Effect();
+			if (Effect == none)
+				continue;
+
+			// IsA() checks the class name only, so this also catches copies of these effects in other mods.
+			// Don't call UnitEndedTacticalPlay() here, since that can add the old effect to the start state.
+			if (Effect.IsA('X2Effect_TemporaryItem'))
+			{
+				if (Unit.GetUnitValue(class'X2Effect_TemporaryItem'.static.GetItemUnitValueName_Static(Effect.EffectName), ItemValue))
+				{
+					class'X2Effect_TemporaryItem'.static.RemoveTemporaryItem(int(ItemValue.fValue), Unit, StartState);
+				}
+			}
+			else if (Effect.IsA('XMBEffect_AddUtilityItem'))
+			{
+				class'X2Effect_TemporaryItem'.static.RemoveTemporaryItem(EffectState.CreatedObjectReference.ObjectID, Unit, StartState);
+			}
+		}
+	}
 }
 
 /// <summary>
